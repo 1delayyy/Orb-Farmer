@@ -16,7 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from discord_api import DiscordAPI, DiscordError
 from util import log, set_token_mask
 
-QUEST_ID = sys.argv[1] if len(sys.argv) > 1 else "1579504872821362799"
+if len(sys.argv) < 2:
+    raise SystemExit("usage: python monitor_quest.py <quest_id> [minutes]")
+QUEST_ID = sys.argv[1]
 MINUTES = float(sys.argv[2]) if len(sys.argv) > 2 else 25.0
 
 

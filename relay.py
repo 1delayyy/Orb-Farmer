@@ -35,18 +35,9 @@ VIDEO_BEAT_EVERY = 8.0
 VERIFY_AFTER = 3      # beats before the climb check (~90 s)
 CHUNK = 2.0           # command-poll granularity inside sleeps
 
-# (quest id, label, Discord application id or None, kind, target seconds)
-# ids/names from tonight's sweeps; app ids confirmed by live heartbeats.
-# Offline fallback — the live tab is the real source.
-QUEUE = [
-    ("1557221926944899082", "Petit Planet Official Launch", "1555078804370890823", "play", 900.0),
-    ("1579409057880735795", "ANIIMO SEASON 2", "1468082130474111047", "play", 900.0),
-    ("1560192198614458419", "Anniversary | Claim over $150 in rewards", "1437509662303059998", "play", 900.0),
-    ("1572687341787553893", "EXODUS Demo", "1579636392680751104", "play", 900.0),
-    ("1572739144407457895", "STALZONE", "1124351909235539978", "play", 900.0),
-    ("1575505398306185350", "Zenless Zone Zero Ver.3.4", None, "play", 900.0),
-    ("1573024454643294419", "Capcom Holiday", None, "play", 900.0),
-]
+# Offline fallback queue: (quest id, label, app id or None, kind, target seconds).
+# Empty by default so the repo ships no tab snapshot — the live tab is the source.
+QUEUE = []
 
 _APP_CACHE = {}
 
@@ -488,9 +479,9 @@ def main():
     api = DiscordAPI(tok, {})
     queue = queue_from_tab(api)
     if queue is None:
-        log("relay: tab unavailable — using the built-in queue", "warn")
-        queue = list(QUEUE)
-    elif not queue:
+        log("relay: tab unavailable — nothing to run (fill QUEUE for an offline fallback)", "warn")
+        return
+    if not queue:
         log("relay: nothing queued in the live tab — all caught up", "ok")
         return
     if "--preview" in sys.argv:
