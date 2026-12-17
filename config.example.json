@@ -8,6 +8,7 @@
   "auto_delete": true,
   "linger_minutes": 0,
   "fallback_after_seconds": 120,
+  "server_first": false,
   "steam_mode": "auto",
   "steam_path": null,
   "epic_root": null,

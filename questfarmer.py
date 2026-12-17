@@ -57,6 +57,7 @@ DEFAULT_CONFIG = {
     "auto_delete": True,                # remove fake games after a run
     "linger_minutes": 0,                # keep fakes running N min after completion
     "fallback_after_seconds": 120,      # client-side idle time before headless takeover
+    "server_first": False,               # skip the client window: play quests beat server-side right away (--server)
     "orbs_only": True,                  # sweep only quests whose reward carries orbs
     "steam_mode": "auto",               # auto | always | never
     "steam_path": None,                 # override Steam directory auto-detection
@@ -74,6 +75,7 @@ examples:
   python questfarmer.py run                      fake + monitor + claim all quests
   python questfarmer.py run --game "Dota 2"      fake one game by name (no token needed)
   python questfarmer.py run --quest 123456789    run a single quest id
+  python questfarmer.py pick --server            pick + beat server-side immediately (no staging wait)
   python questfarmer.py claim                    claim finished quests
   python questfarmer.py clean --all              remove every fake game
 
@@ -888,6 +890,11 @@ def run_without_token(config, args):
 
 # ── token flow ────────────────────────────────────────────────────────────────
 
+def _server_first(config, args):
+    """Start server-side beats right away, skipping the client-side window?"""
+    return bool(getattr(args, "server", False)) or bool(config.get("server_first", False))
+
+
 def run_with_token(api, config, args, views=None):
     if views is None:
         views, meta = _fetch_views(api)
@@ -996,6 +1003,13 @@ def run_with_token(api, config, args, views=None):
             elif getattr(args, "now", False) or getattr(args, "headless", False):
                 it["headless"] = True
                 log(f"'{v['name']}': headless heartbeats (--now/--headless)", "info")
+            elif _server_first(config, args):
+                it["headless"] = True
+                log(
+                    f"'{v['name']}': server-side beats first (--server) — "
+                    f"client window skipped, counting starts now",
+                    "info",
+                )
             else:
                 try:
                     spec = resolve_game(
@@ -1313,7 +1327,7 @@ def _summary(items):
 def _ns(**overrides):
     base = dict(
         token=None, quest=[], game=None, minutes=None, steam=False, no_steam=False,
-        headless=False, now=False, no_claim=False, no_clean=False, linger=None, **{"all": False}, json=False,
+        headless=False, now=False, server=False, no_claim=False, no_clean=False, linger=None, **{"all": False}, json=False,
     )
     base.update(overrides)
     return Namespace(**base)
@@ -1338,9 +1352,10 @@ def menu(config):
         say("   7) status")
         say(f"   8) enrol un-enrolled quests  (bulk accept, drip-paced){'' if load_token(config) else '  [token]'}")
         say(f"   9) pick quests — beat NOW  (headless, controllable){'' if load_token(config) else '  [token]'}", C.CYAN)
+        say(f"  10) pick — server-side beats  (no staging, no 2-min wait){'' if load_token(config) else '  [token]'}", C.CYAN)
         say("   0) exit")
         try:
-            choice = input(paint("  choice [0-9]: ", C.BOLD)).strip().lower()
+            choice = input(paint("  choice [0-10]: ", C.BOLD)).strip().lower()
         except (EOFError, KeyboardInterrupt):
             break
         try:
@@ -1362,6 +1377,8 @@ def menu(config):
                 cmd_enrol(_ns(), config)
             elif choice == "9":
                 cmd_pick(_ns(now=True), config)
+            elif choice == "10":
+                cmd_pick(_ns(server=True), config)
             elif choice in ("0", "q", "quit"):
                 break
         except KeyboardInterrupt:
@@ -1396,12 +1413,14 @@ def build_parser():
     p_run.add_argument("--headless", action="store_true", help="play via API heartbeats, no fake process (experimental)")
     p_run.add_argument("--all-rewards", action="store_true", help="include non-orb quests in the sweep")
     p_run.add_argument("--now", action="store_true", help="start beats immediately: headless lane, no staging/slot waits")
+    p_run.add_argument("--server", action="store_true", help="server-side beats first: skip fake staging + the client window")
     p_run.add_argument("--no-claim", action="store_true", help="don't auto-claim rewards")
     p_run.add_argument("--no-clean", action="store_true", help="keep fake games running afterwards")
     p_run.add_argument("--linger", type=float, metavar="MIN", help="keep fakes running N minutes after completion")
 
     p_pick = sub.add_parser("pick", parents=[common], help="pick quests by number/id, then run them")
     p_pick.add_argument("--now", action="store_true", help="beat immediately: headless, serial, no staging/slot waits")
+    p_pick.add_argument("--server", action="store_true", help="server-side beats first: skip fake staging + the client window")
 
     p_ctl = sub.add_parser("ctl", parents=[common], help="steer a live session: stop|pause|resume|skip|switch <t>|status|list|quit")
     p_ctl.add_argument("ctl_cmd", nargs="?", default="status")

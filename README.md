@@ -150,7 +150,9 @@ right directory and keeps the window open afterwards, so nothing vanishes —
 menus, errors and the `press Enter to close…` line included. Double-clicking
 `questfarmer.py` itself also works (the menu appears), but its window closes
 the moment the script exits, errors and all; the .cmd is the survivor-proof
-door. Menu option **9** = *pick quests — beat NOW* (the `--now` lane). The
+door. Menu option **9** = *pick quests — beat NOW* (the `--now` lane), option
+**10** = *pick — server-side beats* (classic pipeline, no staging, no 2-minute
+wait — the `pick --server` form). The
 classic staging lane writes into the Steam/Epic folders, which sometimes want
 an admin terminal — when it can't, the run says so and rides server-side beats
 instead (which need no staging at all).
@@ -178,6 +180,7 @@ python questfarmer.py pick --now
 | `run` | the full sweep: filters → enrol drip → stage → beat → claim → clean |
 | `run --quest <id>` | single quest by id (repeatable) |
 | `run --now` | sweep with the headless beats-now lane (no staging, no waits) |
+| `run --server` / `pick --server` | server-side beats first — skip fake staging and the 2-minute client window; enrol drip, claims and cleanup unchanged |
 | `run --game "Name"` / `--minutes N` | token-less fake-a-game mode |
 | `run --steam / --no-steam` | force manifest mode / plain process mode |
 | `run --all-rewards` | include non-orb quests the sweep would skip |
@@ -229,6 +232,7 @@ repo); everything has a sane default.
 | `auto_delete` | `true` | remove fake games + staged files after a run |
 | `linger_minutes` | `0` | keep fakes running past completion |
 | `fallback_after_seconds` | `120` | client-side idle time before a fake flips to server-side beats |
+| `server_first` | `false` | start server-side beats immediately for play quests — the permanent form of `--server` (no staging, no client window) |
 | `steam_mode` | `auto` | `auto` (manifest when the game has a Steam SKU), `always`, `never` |
 | `steam_path` | `null` | override Steam directory detection |
 | `epic_root` | `null` | override the Epic library root |
@@ -282,7 +286,9 @@ Measured live across a full farming night (70+ quests touched):
   time; it's the thing doing the client-side counting.
 - **Ring sits at 0 % for 2 minutes** → expected on the classic lane: fakes
   rarely bind the client scanner, and the tool flips them to server-side
-  heartbeats on its own at `fallback_after_seconds`.
+  heartbeats on its own at `fallback_after_seconds`. To skip the window
+  entirely — beats counting from the first second — use `--server`, menu
+  option **10**, or set `"server_first": true`.
 - **Terminal quiet for ~50 minutes** → the scarce route is between slots.
   Not a freeze; beats keep the rings climbing regardless. `--now` avoids the
   whole queue by never touching the scarce route while beating.
