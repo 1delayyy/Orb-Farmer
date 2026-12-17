@@ -1,0 +1,15 @@
+# runtime data — token, logs, state, caches, staged fakes
+farmed/
+
+# local config (published as config.example.json)
+config.json
+
+# python
+__pycache__/
+*.py[cod]
+
+# misc windows droppings
+Thumbs.db
+desktop.ini
+*.log
+*.tmp

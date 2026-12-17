@@ -1,0 +1,17 @@
+{
+  "token_file": "farmed/token.txt",
+  "default_minutes": 15,
+  "poll_seconds": 600,
+  "orbs_only": true,
+  "api_claims": false,
+  "auto_claim": true,
+  "auto_delete": true,
+  "linger_minutes": 0,
+  "fallback_after_seconds": 120,
+  "steam_mode": "auto",
+  "steam_path": null,
+  "epic_root": null,
+  "base_exe": "auto",
+  "locale": null,
+  "timezone": null
+}
