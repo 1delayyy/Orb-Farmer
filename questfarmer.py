@@ -640,6 +640,23 @@ def cmd_pick(args, config):
         orbs = f" +{v['orbs']:.0f}o" if v.get("orbs") else ""
         say(f"  {i:2d}) {v['name'][:42]:<42} {v['kind']:<11} {state:<24}{orbs}  id {v['id']}")
 
+    also = [
+        v
+        for v in views
+        if not ((v["raw"].get("user_status") or {}).get("claimed_at"))
+        and not _expired(v)
+        and not quests.supported(v)
+    ]
+    if also:
+        say()
+        say("  also in your tab — not farmable from this PC:", C.DIM)
+        for v in also[:10]:
+            orbs = f" +{v['orbs']:.0f}o" if v.get("orbs") else ""
+            note = quests.NOTES.get(v["kind"], v["kind"])
+            say(f"     {v['name'][:40]:<40} {note:<46}{orbs}", C.DIM)
+        if len(also) > 10:
+            say(f"     …and {len(also) - 10} more", C.DIM)
+
     say()
     say("  type numbers (comma/space separated), an id, or 'a' for all — Enter cancels:", C.BOLD)
     try:

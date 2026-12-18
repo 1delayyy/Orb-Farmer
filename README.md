@@ -246,7 +246,7 @@ repo); everything has a sane default.
 | `PLAY_ON_DESKTOP` (play X minutes) | full support — fake process, or `--now` headless beats (1:1) |
 | `WATCH_VIDEO` / `_ON_MOBILE` | full support — headless watch-time beats |
 | `PLAY_ACTIVITY`, `ACHIEVEMENT_IN_ACTIVITY` | skipped (need a live stream key / linked game account — "Discord Says") |
-| Console variants | skipped |
+| Console variants (`PLAY_ON_XBOX` / `PLAY_ON_PLAYSTATION`) | listed in `pick`'s footer with the reason — the server 403s desktop heartbeats on console arms, so only console play moves them |
 | `STREAM_ON_DESKTOP` | skipped (needs a real client stream) |
 
 ## Anti-virus friendliness
