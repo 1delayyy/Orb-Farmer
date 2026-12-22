@@ -184,6 +184,10 @@ python questfarmer.py pick --now
 | `run --game "Name"` / `--minutes N` | token-less fake-a-game mode |
 | `run --steam / --no-steam` | force manifest mode / plain process mode |
 | `run` / `pick --all-rewards` | include non-orb quests the auto-run filter would skip |
+| `run --preview` | dry run: per-quest plan (lane, enrol drip, claims) — stages/beats/enrols/claims nothing |
+| `doctor` | offline health check: Python, config defaults, token, cache age, staged fakes, Discord process |
+| `config show` / `config sync` | effective config / add missing default keys (backs up `config.json.bak`) |
+| `selftest` | offline parser self-tests — no network or API calls |
 | `run --no-claim / --no-clean / --linger N` | manual claims / keep fakes / real-session tail |
 | `pick` | interactive picker: numbered list — type numbers/ids, then it runs them |
 | `pick --now` | the picker on the beats-now lane, with full session control |

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import sys
 import time
@@ -76,6 +77,8 @@ examples:
   python questfarmer.py run --game "Dota 2"      fake one game by name (no token needed)
   python questfarmer.py run --quest 123456789    run a single quest id
   python questfarmer.py pick --server            pick + beat server-side immediately (no staging wait)
+  python questfarmer.py run --preview            dry-run the plan (no staging/beats/claims)
+  python questfarmer.py doctor                   offline health check
   python questfarmer.py claim                    claim finished quests
   python questfarmer.py clean --all              remove every fake game
 
@@ -584,6 +587,251 @@ def cmd_status(args, config):
         say("  (no token — quest progress not shown; run `token` to enable it)", C.DIM)
 
 
+# ── offline diagnostics & config ──────────────────────────────────────────────
+
+def _config_file():
+    return ROOT / "config.json"
+
+
+def cmd_config(args, config):
+    action = getattr(args, "config_action", "show") or "show"
+    path = _config_file()
+    if action == "show":
+        say(f"  effective config ({path}):", C.BOLD)
+        print(json.dumps(config, indent=2, sort_keys=True))
+        return
+    if action != "sync":
+        say(f"Unknown config action: {action}", C.YELLOW)
+        return
+    raw = read_json(path) if path.exists() else {}
+    if not isinstance(raw, dict):
+        raw = {}
+    added = [k for k in DEFAULT_CONFIG if k not in raw]
+    if not added and path.exists():
+        say("  config.json already contains every default key — nothing to sync.", C.GREEN)
+        return
+    merged = dict(raw)
+    for k, v in DEFAULT_CONFIG.items():
+        merged.setdefault(k, v)
+    backup = None
+    if path.exists():
+        import shutil
+
+        backup = path.with_name(path.name + ".bak")
+        shutil.copy2(path, backup)
+    write_json(path, merged)
+    if added:
+        say(f"  added {len(added)} missing default key(s): {', '.join(added)}", C.GREEN)
+    else:
+        say("  created config.json from defaults.", C.GREEN)
+    if backup:
+        say(f"  previous file backed up to {backup.name}", C.DIM)
+
+
+def cmd_doctor(args, config):
+    """Offline health check — no Discord API calls, no scarce-route usage."""
+    results = []
+
+    def check(ok, label, detail, warn=False):
+        results.append(ok)
+        color = C.GREEN if ok else (C.YELLOW if warn else C.RED)
+        mark = "PASS" if ok else ("WARN" if warn else "FAIL")
+        say(f"  [{mark}] {label:<26} {detail}", color)
+
+    check(
+        sys.version_info >= (3, 9),
+        "python >= 3.9",
+        sys.version.split()[0],
+        warn=sys.version_info < (3, 9),
+    )
+
+    path = _config_file()
+    raw = read_json(path) if path.exists() else {}
+    if not isinstance(raw, dict):
+        raw = {}
+    missing = [k for k in DEFAULT_CONFIG if k not in raw]
+    check(
+        path.exists(),
+        "config.json",
+        str(path) if path.exists() else "missing — defaults will be created",
+        warn=not path.exists(),
+    )
+    check(
+        not missing,
+        "config defaults",
+        "all default keys present"
+        if not missing
+        else f"{len(missing)} missing: {', '.join(missing)} — run `config sync`",
+        warn=bool(missing),
+    )
+
+    tp = token_path(config)
+    token_ok = False
+    if tp.exists():
+        token_ok = bool(tp.read_text(encoding="utf-8", errors="replace").strip())
+    check(token_ok, "discord token", f"saved at {tp}" if token_ok else "missing — run `token`", warn=not token_ok)
+
+    farmed = ROOT / "farmed"
+    farmed_ok = farmed.is_dir() and os.access(farmed, os.W_OK)
+    check(farmed_ok, "farmed/ writable", str(farmed), warn=not farmed_ok)
+
+    cache = farmed / "cache" / "quests.json"
+    if cache.exists():
+        saved = 0.0
+        try:
+            saved = float((read_json(cache) or {}).get("saved") or 0)
+        except Exception:
+            saved = 0.0
+        age = time.time() - saved if saved else time.time() - cache.stat().st_mtime
+        check(age < 6 * 3600, "quest cache", f"{age / 60:.0f} min old", warn=age >= 6 * 3600)
+    else:
+        check(False, "quest cache", "none yet — first list/pick will fetch", warn=True)
+
+    state = faker.load_state()
+    items = []
+    if isinstance(state, dict):
+        items = state.get("items") or []
+    alive = 0
+    for it in items:
+        pids = it.get("pids") or ([it.get("pid")] if it.get("pid") else [])
+        if any(pid_alive(p) for p in pids):
+            alive += 1
+    check(
+        not items,
+        "staged fakes",
+        f"{len(items)} record(s) left ({alive} alive) — run `clean` to remove" if items else "none",
+        warn=bool(items),
+    )
+
+    discord_running = None
+    try:
+        import subprocess
+
+        out = subprocess.check_output(
+            ["tasklist", "/FI", "IMAGENAME eq Discord.exe"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+        discord_running = "Discord.exe" in out
+    except Exception:
+        discord_running = None
+    if discord_running is None:
+        say("  [INFO] Discord desktop             could not check the process list", C.DIM)
+    else:
+        check(
+            discord_running,
+            "Discord desktop",
+            "running"
+            if discord_running
+            else "not running — classic client lane won't count (server beats still work)",
+            warn=not discord_running,
+        )
+
+    say()
+    if all(results):
+        say("  all checks passed.", C.GREEN)
+    else:
+        say(f"  {results.count(False)} check(s) need attention.", C.YELLOW)
+
+
+def cmd_selftest(args, config):
+    """Offline parser tests — no network, no API calls."""
+
+    def base_raw(qid="1000000000000000000"):
+        return {
+            "id": qid,
+            "config": {
+                "messages": {"quest_name": "Test Quest", "game_title": "Test Game"},
+                "application": {"id": "42", "name": "Test Game"},
+                "rewards_config": {"rewards": [{"orb_quantity": 700}]},
+                "tasks": {"PLAY_ON_DESKTOP": {"target": 900, "applications": [{"id": "123"}]}},
+            },
+            "user_status": {"progress": {"PLAY_ON_DESKTOP": {"value": 120}}},
+        }
+
+    failures = []
+
+    def test(name, fn):
+        try:
+            fn()
+        except Exception as e:
+            failures.append(name)
+            say(f"  [FAIL] {name}: {e}", C.RED)
+        else:
+            say(f"  [PASS] {name}", C.GREEN)
+
+    def t_play():
+        v = quests.parse_quest(base_raw())
+        assert v["kind"] == "play", v["kind"]
+        assert v["target_sec"] == 900, v["target_sec"]
+        assert v["app_id"] == "123", v["app_id"]
+        assert v["orbs"] == 700, v["orbs"]
+        assert v["progress_sec"] == 120, v["progress_sec"]
+        assert v["enrolled"] is True
+        assert quests.supported(v) and not quests.is_complete(v)
+
+    def t_video_v2_list():
+        raw = base_raw("1000000000000000001")
+        raw["config"].pop("tasks")
+        raw["config"]["taskConfigV2"] = {"tasks": [{"key": "WATCH_VIDEO", "target_seconds": 55}]}
+        raw["user_status"] = {}
+        v = quests.parse_quest(raw)
+        assert v["kind"] == "video", v["kind"]
+        assert v["target_sec"] == 55, v["target_sec"]
+        assert v["enrolled"] is False
+        assert quests.supported(v)
+
+    def t_console():
+        raw = base_raw("1000000000000000002")
+        raw["config"]["tasks"] = {"PLAY_ON_XBOX": {"target": 900}, "PLAY_ON_PLAYSTATION": {"target": 900}}
+        raw["user_status"] = {}
+        v = quests.parse_quest(raw)
+        assert v["kind"] == "console", v["kind"]
+        assert not quests.supported(v)
+
+    def t_activity_and_unknown():
+        raw = base_raw("1000000000000000003")
+        raw["config"]["tasks"] = {"ACHIEVEMENT_IN_ACTIVITY": {"target": 1}}
+        v = quests.parse_quest(raw)
+        assert v["kind"] == "achievement" and not quests.supported(v)
+        raw["config"]["tasks"] = {"SOME_NEW_TASK": {"target": 5}}
+        v = quests.parse_quest(raw)
+        assert v["kind"] == "unknown" and not quests.supported(v)
+
+    def t_empty():
+        v = quests.parse_quest({"id": "1000000000000000004"})
+        assert v["name"] == "1000000000000000004"
+        assert v["kind"] == "unknown" and v["orbs"] == 0 and not v["enrolled"]
+
+    def t_list_meta():
+        payload = {
+            "quests": [base_raw()],
+            "excluded_quests": [{"id": "999"}],
+            "quest_enrollment_blocked_until": 123,
+        }
+        views, meta = quests.parse_quest_list(payload)
+        assert len(views) == 1
+        assert meta["excluded"] == [{"id": "999"}]
+        assert meta["enrollment_blocked_until"] == 123
+
+    say("  running offline parser self-tests…", C.DIM)
+    for name, fn in [
+        ("play desktop arm", t_play),
+        ("video taskConfigV2 list", t_video_v2_list),
+        ("console arms skipped", t_console),
+        ("activity + unknown skipped", t_activity_and_unknown),
+        ("empty quest defensive parse", t_empty),
+        ("list payload + meta", t_list_meta),
+    ]:
+        test(name, fn)
+    say()
+    if failures:
+        say(f"  {len(failures)} self-test(s) failed.", C.RED)
+        raise SystemExit(1)
+    say("  all self-tests passed.", C.GREEN)
+
+
 def cmd_run(args, config):
     ensure_dirs()
     token = load_token(config, getattr(args, "token", None))
@@ -591,6 +839,9 @@ def cmd_run(args, config):
         set_token_mask(token)
         run_with_token(DiscordAPI(token, config), config, args)
     else:
+        if getattr(args, "preview", False):
+            log("--preview needs a token; nothing staged", "warn")
+            return
         if getattr(args, "headless", False):
             log("--headless needs a token; ignoring it", "warn")
         run_without_token(config, args)
@@ -927,6 +1178,42 @@ def _server_first(config, args):
     return bool(getattr(args, "server", False)) or bool(config.get("server_first", False))
 
 
+def _preview_plan(config, args, selected, enrol_queue):
+    """Dry-run plan for the token flow: no staging, beats, enrolments or claims."""
+    say()
+    say("  DRY RUN — nothing will be staged, beaten, enrolled or claimed.", C.BOLD, C.CYAN)
+    now = bool(getattr(args, "now", False)) or bool(getattr(args, "headless", False))
+    server_first = _server_first(config, args)
+    fallback = int(float(config.get("fallback_after_seconds", 120)))
+    for v in selected:
+        orbs = f" +{v['orbs']:.0f}o" if v.get("orbs") else ""
+        if quests.is_complete(v):
+            lane = "claim pass (API)" if config.get("api_claims") else "claim pass (in-app button)"
+        elif v["kind"] == "video":
+            lane = "video watch-time beats"
+        elif not v["enrolled"]:
+            lane = "enrol first (scarce slot), then server beats"
+        elif now:
+            lane = "headless server beats (--now/--headless)"
+        elif server_first:
+            lane = "server beats first (--server/server_first)"
+        else:
+            lane = f"classic fake install → {fallback}s client window → server beats fallback"
+        progress = f"{human_dur(v['progress_sec'])}/{human_dur(v['target_sec'])}"
+        say(f"  • {v['name'][:44]:<44} {v['kind']:<6} {progress:<18}{orbs:<8}→ {lane}", C.DIM)
+    if enrol_queue:
+        names = ", ".join(v["name"][:28] for v in enrol_queue[:6])
+        more = "…" if len(enrol_queue) > 6 else ""
+        log(f"preview: {len(enrol_queue)} enrolment(s) would drip through open scarce slots: {names}{more}", "dim")
+    log(
+        f"preview: api_claims={bool(config.get('api_claims', False))}, "
+        f"auto_delete={bool(config.get('auto_delete', True))}, "
+        f"orbs_only={bool(config.get('orbs_only', True))}",
+        "dim",
+    )
+    say("  Re-run without --preview to execute this plan.", C.DIM)
+
+
 def run_with_token(api, config, args, views=None):
     if views is None:
         views, meta = _fetch_views(api)
@@ -1008,6 +1295,10 @@ def run_with_token(api, config, args, views=None):
     enrol_queue = [v for v in selected if not v["enrolled"] and not quests.is_complete(v)]
     if enrol_queue:
         log(f"{len(enrol_queue)} quest(s) await enrolment — one per open slot", "dim")
+
+    if getattr(args, "preview", False):
+        _preview_plan(config, args, selected, enrol_queue)
+        return
 
     prefer = _decide_prefer(config, args)
     state = faker.load_state()
@@ -1455,6 +1746,7 @@ def build_parser():
     p_run.add_argument("--no-claim", action="store_true", help="don't auto-claim rewards")
     p_run.add_argument("--no-clean", action="store_true", help="keep fake games running afterwards")
     p_run.add_argument("--linger", type=float, metavar="MIN", help="keep fakes running N minutes after completion")
+    p_run.add_argument("--preview", action="store_true", help="dry run: print the plan, stage/beat/enrol/claim nothing")
 
     p_pick = sub.add_parser("pick", parents=[common], help="pick quests by number/id, then run them")
     p_pick.add_argument("--now", action="store_true", help="beat immediately: headless, serial, no staging/slot waits")
@@ -1474,6 +1766,11 @@ def build_parser():
 
     p_clean = sub.add_parser("clean", help="remove leftover fake games")
     p_clean.add_argument("--all", action="store_true", help="kill & delete everything, alive or not")
+
+    sub.add_parser("doctor", help="offline health check: python, config, token, cache, staged fakes")
+    p_config = sub.add_parser("config", help="show effective config or sync missing defaults")
+    p_config.add_argument("config_action", nargs="?", default="show", choices=["show", "sync"])
+    sub.add_parser("selftest", help="run offline parser self-tests (no network)")
     return parser
 
 
@@ -1505,6 +1802,12 @@ def main(argv=None):
             cmd_status(args, config)
         elif command == "clean":
             cmd_clean(args, config)
+        elif command == "doctor":
+            cmd_doctor(args, config)
+        elif command == "config":
+            cmd_config(args, config)
+        elif command == "selftest":
+            cmd_selftest(args, config)
         else:
             menu(config)
     except KeyboardInterrupt:
