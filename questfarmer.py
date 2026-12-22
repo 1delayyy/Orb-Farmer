@@ -637,7 +637,7 @@ def cmd_pick(args, config):
             state = f"{human_dur(v['progress_sec'])}/{human_dur(v['target_sec'])} played"
         else:
             state = "available (not enrolled)"
-        orbs = f" +{v['orbs']:.0f}o" if v.get("orbs") else ""
+        orbs = f" +{v['orbs']:.0f}o" if v.get("orbs") else "  [no orbs]"
         say(f"  {i:2d}) {v['name'][:42]:<42} {v['kind']:<11} {state:<24}{orbs}  id {v['id']}")
 
     also = [
@@ -668,6 +668,21 @@ def cmd_pick(args, config):
         return
     if line in ("a", "all"):
         picked = list(farmable)
+        if bool(config.get("orbs_only", True)) and not getattr(args, "all_rewards", False):
+            kept = [v for v in picked if v.get("orbs")]
+            dropped = [v for v in picked if not v.get("orbs")]
+            if dropped:
+                names = ", ".join(v["name"][:28] for v in dropped[:8])
+                more = "…" if len(dropped) > 8 else ""
+                log(
+                    f"orbs-only auto-run: skipping {len(dropped)} non-orb quest(s): {names}{more}",
+                    "dim",
+                )
+            picked = kept
+            if not picked:
+                say("Nothing left after the orbs-only filter — --all-rewards to include the rest.", C.YELLOW)
+                log("pick: selection empty after the orbs-only filter", "dim")
+                return
     else:
         by_token = {}
         for i, v in enumerate(farmable, 1):
@@ -928,6 +943,12 @@ def run_with_token(api, config, args, views=None):
         missing = set(wanted) - {v["id"] for v in selected}
         if missing:
             log(f"no quest with id: {', '.join(sorted(missing))}", "warn")
+        no_orb = [v for v in selected if not v.get("orbs")]
+        if no_orb:
+            log(
+                f"{len(no_orb)} selected quest(s) carry no orb reward — explicit pick, running anyway",
+                "dim",
+            )
     else:
         selected = [v for v in views if quests.supported(v) and not quests.is_complete(v)]
         finished = [
@@ -1438,6 +1459,7 @@ def build_parser():
     p_pick = sub.add_parser("pick", parents=[common], help="pick quests by number/id, then run them")
     p_pick.add_argument("--now", action="store_true", help="beat immediately: headless, serial, no staging/slot waits")
     p_pick.add_argument("--server", action="store_true", help="server-side beats first: skip fake staging + the client window")
+    p_pick.add_argument("--all-rewards", action="store_true", help="include non-orb quests when picking all (orbs_only override)")
 
     p_ctl = sub.add_parser("ctl", parents=[common], help="steer a live session: stop|pause|resume|skip|switch <t>|status|list|quit")
     p_ctl.add_argument("ctl_cmd", nargs="?", default="status")

@@ -183,7 +183,7 @@ python questfarmer.py pick --now
 | `run --server` / `pick --server` | server-side beats first — skip fake staging and the 2-minute client window; enrol drip, claims and cleanup unchanged |
 | `run --game "Name"` / `--minutes N` | token-less fake-a-game mode |
 | `run --steam / --no-steam` | force manifest mode / plain process mode |
-| `run --all-rewards` | include non-orb quests the sweep would skip |
+| `run` / `pick --all-rewards` | include non-orb quests the auto-run filter would skip |
 | `run --no-claim / --no-clean / --linger N` | manual claims / keep fakes / real-session tail |
 | `pick` | interactive picker: numbered list — type numbers/ids, then it runs them |
 | `pick --now` | the picker on the beats-now lane, with full session control |
@@ -226,7 +226,7 @@ repo); everything has a sane default.
 | `token_file` | `farmed/token.txt` | where the token lives |
 | `default_minutes` | `15` | duration for token-less runs |
 | `poll_seconds` | `600` | progress-poll cadence (each poll is a scarce-route call — keep it slow) |
-| `orbs_only` | `true` | sweep only quests whose reward carries orbs |
+| `orbs_only` | `true` | auto-run paths (menu 2, `run`, `pick a`, `--now`, relay) farm only orb-reward quests; explicit numbered/id picks run what you chose |
 | `api_claims` | `false` | claim via API? Off = completed quests go to the in-app click-pass (API claims bounce hCaptcha for most accounts) |
 | `auto_claim` | `true` | claim rewards automatically when enabled |
 | `auto_delete` | `true` | remove fake games + staged files after a run |
